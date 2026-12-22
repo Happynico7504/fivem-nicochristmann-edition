@@ -157,6 +157,8 @@ workspace "CitizenMP"
 		defines { "GTEST_HAS_PTHREAD=0", "BOOST_ALL_NO_LIB" }
  		defines { "BOOST_NULLPTR=nullptr" }
 		defines { "_HAS_AUTO_PTR_ETC" } -- until boost gets fixed
+		-- players can have an msvcp140.dll older than the build toolset; VS 17.10+ std::mutex crashes on those without this
+		defines { "_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR" }
 		defines { "_PPLTASK_ASYNC_LOGGING=0"}
 
 	filter {}
