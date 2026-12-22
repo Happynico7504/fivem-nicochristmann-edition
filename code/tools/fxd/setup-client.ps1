@@ -103,7 +103,14 @@ foreach ($tool in 'git', 'py', 'node', 'yarn') {
 $VSDir = & $VSWhere -latest -products * -version '[17.0,18.0)' -requires @VSComponents -property installationPath
 
 if (!$VSDir) {
-	throw "Visual Studio 2022 with these components was not found (add them in the Visual Studio Installer):`n  $($VSComponents -join "`n  ")"
+	# name what is actually missing, and include instances the installer left incomplete (e.g. pending reboot)
+	$missing = $VSComponents | Where-Object {
+		!(& $VSWhere -latest -products * -version '[17.0,18.0)' -requires $_ -property installationPath)
+	}
+	$state = & $VSWhere -all -products * -version '[17.0,18.0)' -format text |
+		Select-String '^(installationPath|isComplete|isLaunchable|isRebootRequired):'
+
+	throw "No usable Visual Studio 2022 was found.`nMissing components:`n  $($missing -join "`n  ")`nInstances:`n  $($state -join "`n  ")"
 }
 
 $MSBuild = "$VSDir\MSBuild\Current\Bin\MSBuild.exe"
