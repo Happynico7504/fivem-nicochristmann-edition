@@ -34,24 +34,9 @@ jobs:
           git checkout FETCH_HEAD
           git submodule update --init --depth=1 --jobs=16
 
-      - name: Install Windows SDK 10.0.22000
-        shell: pwsh
-        run: |
-          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
-          $vsDir = & "$installer\vswhere.exe" -latest -products * -property installationPath
-          $process = Start-Process "$installer\setup.exe" -Wait -PassThru -ArgumentList @(
-            'modify', '--installPath', "`"$vsDir`"",
-            '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.22000',
-            '--quiet', '--norestart'
-          )
-          Write-Host "VS installer exit code: $($process.ExitCode)"
-          Write-Host "Windows SDKs: $((Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include").Name -join ', ')"
-          # 3010: success, reboot recommended
-          if ($process.ExitCode -notin 0, 3010) { throw "VS installer failed with exit code $($process.ExitCode)" }
-
       - name: Build
         shell: pwsh
-        run: '& "$env:ROOT\code\tools\fxd\setup-client.ps1"'
+        run: '& "$env:ROOT\code\tools\fxd\setup-client.ps1" -InstallSDK'
 
       - name: Upload client
         uses: actions/upload-artifact@v4

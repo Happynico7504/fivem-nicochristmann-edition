@@ -9,8 +9,11 @@ project generation and MSBuild. Works in Windows PowerShell 5.1 and PowerShell 7
 The client can only be built on Windows.
 
 .Parameter InstallPrerequisites
-Installs Git, PowerShell 7, Python, Node.js, Yarn and Visual Studio 2022 with winget first.
-Run from an elevated shell.
+Installs Git, PowerShell 7, Python, Node.js, Yarn and Visual Studio 2022 with winget first,
+and the Windows SDK. Run from an elevated shell.
+
+.Parameter InstallSDK
+Installs only the Windows SDK if it is missing. Run from an elevated shell.
 
 .Parameter Configuration
 'Release' (default) or 'Debug'.
@@ -24,6 +27,7 @@ fxd setup-client -Configuration Debug
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[switch]$InstallPrerequisites,
+	[switch]$InstallSDK,
 	[ValidateSet('Release', 'Debug')]
 	[string]$Configuration = 'Release'
 )
@@ -42,9 +46,42 @@ $VSComponents = @(
 	'Microsoft.VisualStudio.Workload.NativeDesktop',
 	'Microsoft.VisualStudio.Workload.Universal',
 	'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
-	'Microsoft.Net.Component.4.6.TargetingPack',
-	'Microsoft.VisualStudio.Component.Windows11SDK.22000'
+	'Microsoft.Net.Component.4.6.TargetingPack'
 )
+
+# the Visual Studio installer no longer adds this SDK (it exits 0 without doing so), so it's installed on its own
+$SDKVersion = '10.0.22000.0'
+$SDKInstallerUrl = 'https://go.microsoft.com/fwlink/?linkid=2173743'
+$SDKHeader = "${env:ProgramFiles(x86)}\Windows Kits\10\Include\$SDKVersion\um\Windows.h"
+
+function Install-WindowsSDK {
+	if (Test-Path $SDKHeader) {
+		Write-Host "Windows SDK $SDKVersion is already installed"
+		return
+	}
+
+	Write-Host "Installing Windows SDK $SDKVersion"
+
+	$installer = Join-Path ([IO.Path]::GetTempPath()) 'winsdksetup.exe'
+	curl.exe -fsSLo $installer $SDKInstallerUrl
+
+	if ($LASTEXITCODE -ne 0) {
+		throw 'Downloading the Windows SDK installer failed'
+	}
+
+	$signature = Get-AuthenticodeSignature $installer
+
+	if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+		throw "The Windows SDK installer does not have a valid Microsoft signature"
+	}
+
+	$process = Start-Process $installer -Wait -PassThru -ArgumentList '/features', '+', '/quiet', '/norestart'
+
+	# 3010: success, reboot recommended
+	if ($process.ExitCode -notin 0, 3010) {
+		throw "Windows SDK installer failed with exit code $($process.ExitCode)"
+	}
+}
 
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
 	Write-Host "`n=== $Name ===" -ForegroundColor Cyan
@@ -92,6 +129,14 @@ if ($InstallPrerequisites) {
 		Invoke-Step 'Installing Yarn' { npm install --global yarn }
 		Update-Path
 	}
+}
+
+if ($InstallPrerequisites -or $InstallSDK) {
+	Install-WindowsSDK
+}
+
+if (!(Test-Path $SDKHeader)) {
+	throw "Windows SDK $SDKVersion was not found. Run again with -InstallSDK from an elevated shell."
 }
 
 foreach ($tool in 'git', 'py', 'node', 'yarn') {
