@@ -1,0 +1,136 @@
+<#
+.Synopsis
+Sets up a Windows machine and builds the FiveM client.
+
+.Description
+Runs the steps from docs/building.md in order: submodules, Python packages, CEF, prebuild,
+project generation and MSBuild. Works in Windows PowerShell 5.1 and PowerShell 7.
+
+The client can only be built on Windows.
+
+.Parameter InstallPrerequisites
+Installs Git, PowerShell 7, Python, Node.js, Yarn and Visual Studio 2022 with winget first.
+Run from an elevated shell.
+
+.Parameter Configuration
+'Release' (default) or 'Debug'.
+
+.Example
+powershell -ExecutionPolicy Bypass -File code\tools\fxd\setup-client.ps1 -InstallPrerequisites
+
+.Example
+fxd setup-client -Configuration Debug
+#>
+[CmdletBinding(PositionalBinding=$false)]
+param(
+	[switch]$InstallPrerequisites,
+	[ValidateSet('Release', 'Debug')]
+	[string]$Configuration = 'Release'
+)
+
+$ErrorActionPreference = 'Stop'
+
+if ($env:OS -ne 'Windows_NT') {
+	throw 'The FiveM client can only be built on Windows.'
+}
+
+$Root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
+$VSWhere = "$Root\code\tools\ci\vswhere.exe"
+
+$VSComponents = @(
+	'Microsoft.VisualStudio.Workload.ManagedDesktop',
+	'Microsoft.VisualStudio.Workload.NativeDesktop',
+	'Microsoft.VisualStudio.Workload.Universal',
+	'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+	'Microsoft.Net.Component.4.6.TargetingPack',
+	'Microsoft.VisualStudio.Component.Windows11SDK.22000'
+)
+
+function Invoke-Step([string]$Name, [scriptblock]$Command) {
+	Write-Host "`n=== $Name ===" -ForegroundColor Cyan
+
+	$global:LASTEXITCODE = 0
+	& $Command
+
+	if ($LASTEXITCODE -ne 0) {
+		throw "$Name failed with exit code $LASTEXITCODE"
+	}
+}
+
+function Update-Path {
+	$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+		[Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+function Install-WingetPackage([string]$Id, [string[]]$ExtraArgs = @()) {
+	winget list --id $Id --exact --accept-source-agreements | Out-Null
+
+	if ($LASTEXITCODE -eq 0) {
+		Write-Host "$Id is already installed"
+		$global:LASTEXITCODE = 0
+		return
+	}
+
+	Invoke-Step "Installing $Id" {
+		winget install --id $Id --exact --accept-source-agreements --accept-package-agreements @ExtraArgs
+	}
+}
+
+if ($InstallPrerequisites) {
+	Install-WingetPackage 'Git.Git'
+	Install-WingetPackage 'Microsoft.PowerShell'
+	Install-WingetPackage 'Python.Python.3.12'
+	Install-WingetPackage 'OpenJS.NodeJS.LTS'
+
+	$override = '--passive --wait --norestart --includeRecommended ' +
+		(($VSComponents | ForEach-Object { "--add $_" }) -join ' ')
+	Install-WingetPackage 'Microsoft.VisualStudio.2022.Community' @('--override', $override)
+
+	Update-Path
+
+	if (!(Get-Command yarn -ErrorAction SilentlyContinue)) {
+		Invoke-Step 'Installing Yarn' { npm install --global yarn }
+		Update-Path
+	}
+}
+
+foreach ($tool in 'git', 'py', 'node', 'yarn') {
+	if (!(Get-Command $tool -ErrorAction SilentlyContinue)) {
+		throw "'$tool' was not found in PATH. Run again with -InstallPrerequisites, or open a new shell if you just installed it."
+	}
+}
+
+$VSDir = & $VSWhere -latest -products * -version '[17.0,18.0)' -requires @VSComponents -property installationPath
+
+if (!$VSDir) {
+	throw "Visual Studio 2022 with these components was not found (add them in the Visual Studio Installer):`n  $($VSComponents -join "`n  ")"
+}
+
+$MSBuild = "$VSDir\MSBuild\Current\Bin\MSBuild.exe"
+
+Push-Location $Root
+
+try {
+	Invoke-Step 'Updating submodules' {
+		git config core.symlinks true
+		git submodule update --init --jobs 16
+	}
+
+	Invoke-Step 'Installing Python packages' { py -3 -m pip install setuptools Jinja2 MarkupSafe ply six }
+	Invoke-Step 'Downloading CEF' { & "$PSScriptRoot\get-chrome.ps1" }
+	Invoke-Step 'Running prebuild' { cmd /c prebuild.cmd }
+	Invoke-Step 'Generating projects' { & "$PSScriptRoot\gen.ps1" -Game five }
+
+	# the Platform variable that some shells set breaks the solution build
+	Remove-Item Env:\platform -ErrorAction SilentlyContinue
+
+	Invoke-Step "Building FiveM ($Configuration)" {
+		& $MSBuild "$Root\code\build\five\CitizenMP.sln" -restore -m -v:minimal -nologo `
+			-p:RestorePackagesConfig=true -p:PreferredToolArchitecture=x64 "-p:Configuration=$Configuration"
+	}
+}
+finally {
+	Pop-Location
+}
+
+Write-Host "`nDone. Output: $Root\code\bin\five\$($Configuration.ToLower())" -ForegroundColor Green

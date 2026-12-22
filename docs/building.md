@@ -1,5 +1,15 @@
 # Building the Cfx codebase
 
+## Quick setup for the FiveM client
+
+In a checkout of this repository, from an elevated PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File code\tools\fxd\setup-client.ps1 -InstallPrerequisites
+```
+
+This installs the dependencies listed below and builds the client. Leave out `-InstallPrerequisites` for later builds. Git symlinks need Windows Developer Mode or an elevated shell.
+
 ## Generate solution
 
 To build FiveM, RedM or FXServer on Windows you need the following dependencies:
