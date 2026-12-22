@@ -10,6 +10,8 @@ powershell -ExecutionPolicy Bypass -File code\tools\fxd\setup-client.ps1 -Instal
 
 This installs the dependencies listed below and builds the client. Leave out `-InstallPrerequisites` for later builds. Git symlinks need Windows Developer Mode or an elevated shell.
 
+The `Build FiveM Client` GitHub Actions workflow runs the same script on a Windows runner and uploads the output as the `fivem-client` artifact.
+
 ## Generate solution
 
 To build FiveM, RedM or FXServer on Windows you need the following dependencies:
