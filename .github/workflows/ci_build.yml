@@ -45,7 +45,7 @@ jobs:
           git init .
           git config core.symlinks true
           git remote add origin https://github.com/Happynico7504/fivem-nicochristmann-edition.git
-          git pull --depth=1
+          git pull origin master --depth=1
           git submodule update --jobs=$JOB_SLOTS --init --depth=1
         
       - name: Dependencies
